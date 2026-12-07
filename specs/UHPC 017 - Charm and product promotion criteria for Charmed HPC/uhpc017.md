@@ -23,8 +23,8 @@ product and its constituent charm revisions eligible for `stable`.
 
 ```mermaid
 graph TD
-    A["charm: edge"] --> B["charm + component: beta"]
-    B --> C["charm: candidate"]
+    A["charm: edge"] --> B["charm: beta"]
+    B --> C["charm + component: candidate"]
     C --> D["pool at candidate"]
     D --> E{"product manager starts campaign?"}
     E --> F["freeze manifest with pinned revisions"]
@@ -96,12 +96,12 @@ is the standard "build once, promote the artifact" principle.
 #### A.1.2 Charm, component, and product
 
 This follows the CC008 hierarchy of artifact (single charm), component, and product (the
-full deployment). Each tier answers a question the tier below it cannot.
+full deployment). Each level answers a question the level below it cannot.
 
-| Tier          | Scope | Question it answers | Gated at |
+| Level         | Scope | Question it answers | Gated at |
 |---------------|-------|---------------------|----------|
 | **Charm**     | One charm revision, plus whatever it must relate to in order to function | Does this charm behave correctly | A.4.1 (`edge`) onward |
-| **Component** | A set of charms promoted as a set, plus the external dependencies they need | Do these charms cooperate and deliver their own user journey | A.4.2 (`beta`) onward |
+| **Component** | A set of charms promoted as a set, plus the external dependencies they need | Do these charms cooperate and deliver their own user journey | A.4.3 (`candidate`) |
 | **Product**   | All Charmed HPC components deployed together | Does the assembled stack deliver a real HPC user journey | Part B campaign, at `candidate` |
 
 A component boundary is drawn by **what must be promoted as a set**, not by repository,
@@ -134,7 +134,7 @@ is a reason to keep client-facing changes small and interface-stable.
 `nfs-server-proxy` is not part of the product: with no NFS server charm to deploy, it
 forms no promotion set and promotes on the Part A gates alone (A.4.4).
 
-A single-charm component such as Apptainer collapses into the charm tier, its component
+A single-charm component such as Apptainer collapses into the charm level, its component
 gates satisfied by its own integration suite.
 
 ### A.2 Channel and versioning model
@@ -144,8 +144,8 @@ gates satisfied by its own integration suite.
 | Channel     | Audience                         | Intent                                                      | Stability contract |
 |-------------|----------------------------------|------------------------------------------------------------|--------------------|
 | `edge`      | Charm developers, CI             | Every merge to the tracked branch; may break at any time    | None |
-| `beta`      | Early adopters, integration labs | Feature-complete for this version increment; component functional testing against the target base achieved | Deploys and passes full component functional and acceptance tests |
-| `candidate` | Release validators, operators evaluating an upgrade | Release candidate; no known critical or high defects. Entry point for the campaign; revisions pool here | Production-shaped; upgrade and rollback verified |
+| `beta`      | Early adopters, integration labs | Feature-complete for this version increment; full integration and HA testing against the target base achieved | Deploys and passes the full integration suite, including HA |
+| `candidate` | Release validators, operators evaluating an upgrade | Release candidate, proven alongside its component; no known critical or high defects. Entry point for the campaign; revisions pool here | Production-shaped; component journey, upgrade, and rollback verified |
 | `stable`    | Production users                 | Supported, documented, backwards-compatible release, validated as part of the assembled product | Full support contract; guaranteed upgrade path from the previous `stable` |
 
 #### A.2.2 Tracks
@@ -168,56 +168,28 @@ Guidance:
   matrix entry that must re-clear the gates below.
 - `latest` maps to the `main` git branch; `YY.MM` maps to `track/YY.MM`.
 
-#### A.2.3 Current repository reality (baseline)
-
-The gates below describe the **target** promotion process; gates not yet implemented are
-marked *(target)*. Today `slurm-charms` CI publishes only to `*/edge` (`main` ->
-`latest/edge`, `track/*` -> `<track>/edge`) via `canonical/charming-actions`, with
-candidate and stable promotion manual. It runs `ops.testing` unit tests and `jubilant`
-integration tests, with HA behind `--run-high-availability`, and deploys several of the
-component's charms together, so the component tier is partly covered but has no dedicated
-job-completion gate. It has no acceptance (BDD) suite.
-
-Foundations that already exist elsewhere:
-
-- `sssd-operator` and `openssh-operator` use `pytest-jubilant-bdd` and tag scenarios by
-  `type` (`functional`, `solution`) and `risk` in `tests/integration/plans/`. The tiers
-  here map onto that convention, with `component` added.
-- `sssd-operator` tests against real **OpenLDAP**: an `ubuntu` unit seeded by cloud-init
-  in a second model, surfaced to `sssd:ldap` through `ldap-integrator`, asserted with
-  `getent passwd`. This is the stand-in A.4.2 prescribes, so identity `beta` needs no new
-  mocking infrastructure.
-- `openssh-operator` has a cross-charm scenario that deploys `sssd` from `latest/edge`
-  and asserts SSSD's `AuthorizedKeysCommand` reaches the SSH config. It consumes `sssd`
-  from a channel rather than packing both charms from source; that is the gap to close.
-- `filesystem-charms` deploys `filesystem-client` with each backend and parametrizes the
-  Lustre test over both backends, so the per-flavour gates mostly mean splitting an
-  existing suite into promotion sets.
-
-No campaign tooling exists yet; Part B is a *target* built on `charmed-hpc-benchmarks`
-and `pytest-jubilant-bdd`.
-
 ### A.3 Testing dimensions
 
 Each dimension is a class of evidence that a promotion gate can require. Test
 plans for these dimensions use the test plan types defined in OO001:
-functional, component, performance, reliability, and security.
-Acceptance tests should be written in BDD style for clarity and maintainability.
+functional, component, performance, reliability, and security. All tests above
+the unit level are written as behavior-driven `Given/When/Then` scenarios
+(`pytest-jubilant-bdd`) that a non-developer stakeholder can read, e.g. "Given a
+running cluster, When a user submits a batch job, Then it completes and returns
+output".
 
 | Dimension            | OO001 type  | Question it answers                             | Tooling |
 |----------------------|-------------|-------------------------------------------------|---------|
 | **Unit**             | N/A         | Does the charm logic behave correctly in isolation | `pytest` + `ops.testing` (Scenario/Context) via `just unit` |
 | **Integration**      | functional  | Does the charm deploy, relate, and run against a live Juju/LXD | `jubilant` via `just integration` |
 | **Component**        | component   | Do the charms promoted as a set cooperate and deliver their own end-to-end journey | `jubilant`, deploying the whole component plus its external dependencies |
-| **Acceptance**       | functional  | Does the component satisfy user-facing behaviors end to end, expressed so a non-developer stakeholder can read them | `jubilant` today; `pytest-jubilant-bdd` Gherkin scenarios *(target)* |
-| **Upgrade / refresh**| functional  | Can users move between revisions without data/config loss | `juju refresh` across revisions in a `jubilant` test *(target for full matrix)* |
-| **Product**          | component   | Does the assembled stack deliver a real HPC user journey | See Part B |
-| **Performance**      | performance | Does it meet scale and performance baselines    | Charm-level timings from the integration suite *(target)*; `charmed-hpc-benchmarks` covers product-level performance and scale (Part B) |
+| **Upgrade / refresh**| functional  | Can users move between revisions without data/config loss | `juju refresh` across revisions in a `jubilant` test |
+| **Performance**      | performance | Does it meet scale and performance baselines    | Charm-level timings from the integration suite; `charmed-hpc-benchmarks` for product-level performance and scale (Part B) |
 | **Reliability**      | reliability | Does it stay healthy under failure (HA)         | `--run-high-availability`; sustained load and chaos are product-level (B.3.5) |
 | **Security**         | security    | Is the artifact free of unresolved critical/high vulnerabilities | CVE/dependency scans |
 
-Sustained-load and chaos testing are deliberately absent from the charm and component
-tiers. Both live in a single product-level phase (B.3.5).
+Sustained-load and chaos testing are deliberately absent from charm-level testing.
+Both live in a single product-level phase (B.3.5).
 
 #### A.3.1 Definitions
 
@@ -232,9 +204,6 @@ tiers. Both live in a single product-level phase (B.3.5).
 - **Component tests** deploy every charm of the component into one model, together with
   the external dependencies it needs, and verify both that the intra-component relations
   settle and that the component's own end-to-end journey completes.
-- **Acceptance tests** express behaviors as `Given/When/Then` scenarios that a
-  non-developer stakeholder can read (e.g. "Given a running cluster, When a user submits
-  a batch job, Then it completes and returns output").
 - **Upgrade / refresh tests** deploy revision N-1 (or previous stable), `juju refresh`
   to the candidate revision, and assert data/config preservation and healthy status.
   Rollback tests refresh back down and assert recovery.
@@ -255,8 +224,7 @@ Legend:
 |-------------|-------------------------------------------|
 | **[CI]**    | Enforced automatically in CI              |
 | **[MAN]**   | Manual sign-off                           |
-| **[CI/MAN]**| CI-produced evidence that a human reviews |
-| *(target)*  | Not yet implemented in-repo               |
+| [CI/MAN]| CI-produced evidence that a human reviews |
 
 #### A.4.1 Promote to `edge`
 
@@ -264,8 +232,8 @@ Trigger: merge to the tracked branch (`main` or `track/*`). Fully automated.
 
 - [CI] Static checks pass: `just check` (format, lint, typecheck).
 - [CI] Unit tests pass: `just unit`.
-- [CI] Unit coverage >= 85% line coverage (proposed default; currently reported
-  via the coverage report / TICS) *(target: fail the build below threshold)*.
+- [CI] Unit coverage >= 85% line coverage (proposed default); the build fails below
+  the threshold.
 - [CI] Charm packs successfully for every supported base (`just repo stage <charm>`
   + `charmcraft pack`).
 - [CI] Minimal functional integration: deploy + reach `active/idle` on at least one
@@ -276,30 +244,65 @@ Trigger: merge to the tracked branch (`main` or `track/*`). Fully automated.
 
 #### A.4.2 Promote to `beta`
 
-Intent: feature-complete for this increment, known-good on the target base, and proven
-alongside the rest of its component.
+Intent: feature-complete for this increment and known-good on the target base.
 
 Requires everything in `edge`, plus:
 
-Charm tier:
-
 - [CI] Full integration suite green on every supported base: `just integration`.
+- [CI] **Reliability / HA** suite passes: `just integration -- --run-high-availability`.
+  For Slurm, `slurmctld` leader loss and failover recover the component with a job in
+  flight surviving. For identity, logins survive an SSSD unit restart and degrade
+  predictably when the directory is unreachable. For each filesystem flavour, a mount
+  survives a `filesystem-client` restart and recovers after a brief backend outage.
+  Charms without an HA story must instead document why the suite is not applicable. Job
+  survival with the wider stack live is a product gate (B.3.3).
 - [CI] Every charm action is exercised by an integration or unit test.
 - [CI] Every `provides`/`requires` relation is exercised by an integration test
   (relation data flows and both sides settle). Where the partner is external
   to the charm under test (COS, SMTP, Apptainer, an identity provider), a local
-  stand-in for the external service is sufficient. Existing practice: the
-  `slurm-charms` mail tests use an `aiosmtpd` capture server for the external
-  mail server, and `sssd-operator` uses OpenLDAP with an Authentik-style schema
-  for Authentik. Validation against the real partner is a product gate (Part B).
+  stand-in for the external service is sufficient (e.g. an `aiosmtpd` capture
+  server for a mail server, or OpenLDAP with an Authentik-style schema for
+  Authentik). Validation against the real partner is a product gate (Part B).
 - [CI] Security check (single-charm): CVE/dependency scan of the
   artifact and its Python/OS dependencies with no unresolved critical/high
   findings, and checks pass that non-admin users cannot perform privileged
-  operations *(target: some charms have these checks today; extend to all)*.
+  operations.
 - [CI/MAN] Coverage has not regressed versus the current `beta` revision (or the
   previous revision, if none is on `beta` yet).
+- [CI] Basic upgrade check: `juju refresh` from the previous released
+  revision (or previous `stable`, if none) to the candidate revision preserves
+  data/config and returns to healthy status. The full upgrade/rollback matrix is a
+  `candidate` gate (A.4.3).
+- [MAN] No open critical or high severity bugs against the revision.
 
-Component tier:
+#### A.4.3 Promote to `candidate`
+
+Intent: a production-shaped, upgrade-safe release candidate, proven alongside the rest
+of its component and ready to be pinned into a manifest.
+
+Requires everything in `beta`, plus:
+
+- [CI] Upgrade matrix passes:
+  - refresh from previous stable -> candidate,
+  - refresh from previous beta/candidate -> candidate,
+  - rollback candidate -> previous revision recovers cleanly,
+
+  each preserving data and config.
+- [CI] Charm-level scale: scale up and down of applicable applications (units
+  and resources), with the component healthy throughout.
+- [CI/MAN] Component performance baseline recorded: e.g. deploy, reconcile,
+  and relation-settle timings from the integration suite, with a regression budget agreed
+  by maintainers. Product-level performance and scale baselines are a Part B gate via
+  `charmed-hpc-benchmarks` (B.3.4).
+- [MAN] Documentation drafted (not yet published): usage, configuration, actions,
+  relations, limitations, and any deviation from the non-charmed workload (a paired PR
+  in `charmed-hpc-docs`, per the contributing guide).
+- [MAN] Release notes / CHANGELOG entry drafted for the revision.
+- [MAN] Backwards-compatibility / interface-stability review: no breaking change to a
+  published relation interface without a version/track bump.
+- [MAN] Manual QA sign-off on a clean deployment following the documented quickstart.
+
+Charms that belong to a multi-charm component (A.1.2) are gated as a set:
 
 - [CI] **Component deploy**: every charm in the component deploys into one model
   alongside this revision, with the external dependencies it needs, and the set reaches
@@ -308,7 +311,7 @@ Component tier:
   relations plus `slurmdbd:database` to `mysql`; for identity, `sssd:ssh-config` to
   `openssh` plus `sssd:ldap` to an LDAP directory; for each filesystem flavour, the
   backend's `filesystem-info` to `filesystem-client`.
-- [CI] **End-to-end component journey** completes:
+- [CI] **End-to-end component journey** completes at least these parameters which can be further expanded upon:
   - *Slurm*: submit a batch job through the login path (`sackd`/`slurmrestd` ->
     `slurmctld` -> `slurmd`), confirm it completes and returns output, and confirm the
     run reaches accounting via `slurmdbd`.
@@ -316,77 +319,18 @@ Component tier:
     resolve through SSSD on every node (`getent passwd`), log in over SSH via OpenSSH
     with directory credentials, and confirm the session carries the correct UID, GID, and
     groups. Confirm that removing the `ldap` integration or disabling the user upstream
-    revokes resolution and access.
+    revokes resolution and access. The directory is a lightweight stand-in — OpenLDAP
+    seeded with fixture users, surfaced to `sssd:ldap` through `ldap-integrator` — which
+    must supply the same `ldap` interface fields as Authentik's LDAP outpost. The
+    campaign validates against Authentik itself (B.3.3).
   - *Filesystem, per flavour*: the backend exports a filesystem, `filesystem-client`
     mounts it on a principal unit, and a file written through the mount reads back with
     the expected contents and permissions. For Lustre, against both backends.
-- [CI] **Reliability / HA** suite passes: `just integration -- --run-high-availability`.
-  For Slurm, `slurmctld` leader loss and failover recover the component with a job in
-  flight surviving. For identity, logins survive an SSSD unit restart and degrade
-  predictably when the directory is unreachable. For each filesystem flavour, a mount
-  survives a `filesystem-client` restart and recovers after a brief backend outage.
-  Charms without an HA story must instead document why the suite is not applicable. Job
-  survival with the wider stack live is a product gate (B.3.3).
-- [CI] **Acceptance** scenarios pass, covering the component's primary user journeys
-  *(target)*.
-- [CI] Basic upgrade check *(target)*: `juju refresh` from the previous released
-  revision (or previous `stable`, if none) to the candidate revision preserves
-  data/config and returns to healthy status. The full upgrade/rollback matrix is a
-  `candidate` gate (A.4.3).
-- [CI] The scheduled (nightly) run passes, including the component HA job.
-
-Hygiene:
-
-- [MAN] Draft documentation exists for any new config/action/relation (a paired PR in
-  `charmed-hpc-docs`, per the contributing guide).
-- [MAN] No open critical or high severity bugs against the revision.
-
-**Which identity provider each tier tests against.** Identity needs an LDAP directory,
-but not the same one at every tier. Authentik needs a Kubernetes substrate, a cross-model
-offer, TLS certificate transfer, and Terraform-driven user management, which is too heavy
-for per-change component CI.
-
-| Tier | Directory under test | What it proves |
-|------|----------------------|----------------|
-| Component (`beta`, `candidate`) | A lightweight stand-in: OpenLDAP seeded with fixture users, surfaced to `sssd:ldap` through `ldap-integrator`, as `sssd-operator` does today | SSSD and OpenSSH consume LDAP data correctly, cheaply enough to run on every change |
-| Product (campaign, B.3.3) | Authentik, cross-model on Kubernetes, users managed as the documentation prescribes | The provider users actually deploy, including LDAPS, `receive-ca-cert` certificate transfer, and the LDAP outpost |
-
-The stand-in must therefore hold the `ldap` **interface contract**, supplying the same
-fields Authentik's LDAP outpost does, rather than a specific server's behaviour.
-Divergence between stand-in and Authentik is the risk this split accepts, and is why the
-campaign gate is not optional.
 
 **Components spanning repositories.** Identity and Lustre each span two repositories, so
 their gates cannot run wholly inside either one. Each needs a shared job that packs the
-charms from both repositories and tests them together, triggered by a change to either
-*(target)*; a change that breaks the joint journey blocks `beta` for the whole set. The
-scenarios in A.2.3 are the seed of these suites.
-
-#### A.4.3 Promote to `candidate`
-
-Intent: a production-shaped, upgrade-safe release candidate, ready to be pinned into a
-manifest.
-
-Requires everything in `beta`, plus:
-
-- [CI] Upgrade matrix passes *(target)*:
-  - refresh from previous stable -> candidate,
-  - refresh from previous beta/candidate -> candidate,
-  - rollback candidate -> previous revision recovers cleanly,
-
-  each preserving data and config.
-- [CI] Charm-level scale *(target)*: scale up and down of applicable applications (units
-  and resources), with the component healthy throughout.
-- [CI/MAN] Component performance baseline recorded *(target)*: e.g. deploy, reconcile,
-  and relation-settle timings from the integration suite, with a regression budget agreed
-  by maintainers. Product-level performance and scale baselines are a Part B gate via
-  `charmed-hpc-benchmarks` (B.3.4).
-- [MAN] Documentation drafted (not yet published): usage, configuration, actions,
-  relations, limitations, and any deviation from the non-charmed workload.
-- [MAN] Release notes / CHANGELOG entry drafted for the revision.
-- [MAN] Backwards-compatibility / interface-stability review: no breaking change to a
-  published relation interface without a version/track bump.
-- [MAN] Manual QA sign-off on a clean deployment following the documented quickstart.
+charms from both repositories and tests them together, triggered by a change to either;
+a change that breaks the joint journey blocks `candidate` for the whole set.
 
 On promotion the revision becomes eligible to enter a campaign and **pools** at
 `candidate`, possibly across several campaign cycles, waiting for its slowest sibling
@@ -405,9 +349,9 @@ Requires everything in `candidate`, plus:
 - [CI/MAN] Artifact is reproducible from a tagged, signed commit, and the revision
   promoted is the one recorded in the passing manifest.
 - [CI] Upgrade from the current `stable` revision verified, with data and config
-  preserved *(target)*.
+  preserved.
 - [MAN] Security sign-off (no unresolved critical/high; SECURITY.md contact current).
-- [MAN] Documentation published, not just drafted, and release notes finalized.
+- [MAN] Documentation published, not just drafted.
 - [MAN] Rollback plan documented (which revision to refresh back to, and how).
 
 Exceptions:
@@ -428,14 +372,14 @@ merge, and a human reviews the evidence before sign-off.
 |------------------------------------|:----:|:----:|:---------:|:------:|
 | Static checks / unit / functional (minimal) | CI   | CI   | CI        | CI     |
 | Full integration + relations             | -    | CI   | CI        | CI     |
-| Component deploy + intra-component relations | - | CI | CI        | CI     |
-| Component end-to-end journey             | -    | CI   | CI        | CI     |
-| Acceptance + reliability (HA)            | -    | CI   | CI        | CI     |
+| Component deploy + intra-component relations | - | -  | CI        | CI     |
+| Component end-to-end journey             | -    | -    | CI        | CI     |
+| Reliability (HA)                         | -    | CI   | CI        | CI     |
 | Upgrade / rollback matrix                | -    | CI*  | CI        | CI     |
 | Performance (charm and component baseline, scale) | - | - | CI+MAN | MAN |
 | Security / CVE scan                     | -    | CI   | CI        | CI+MAN |
-| Docs                               | -    | MAN  | MAN       | MAN    |
-| Release notes                      | -    | -    | MAN       | MAN    |
+| Docs                               | -    | -    | MAN       | MAN    |
+| Release notes                      | -    | -    | MAN       | -      |
 | Backwards-compat / interface review| -    | -    | MAN       | MAN    |
 | Product campaign Phases 1-3 (B.3)  | -    | -    | -         | CI+MAN |
 | Final promotion approval           | auto | MAN  | MAN       | MAN    |
@@ -482,7 +426,7 @@ integration works.
 |-----------|------------|--------------------------|
 | MySQL     | `canonical/mysql-operator` | Accounting database backing `slurmdbd`; required |
 | COS       | `canonical/cos-lite` | Metrics, alerting, dashboards, and logs via `cos-agent`; required |
-| Authentik | `canonical/authentik-server-operator` | Upstream OIDC/LDAP identity provider backing identity (`authentik-server` + `authentik-worker`, plus `authentik-ldap-outpost` for LDAP); required, and validated only here (A.4.2) |
+| Authentik | `canonical/authentik-server-operator` | Upstream OIDC/LDAP identity provider backing identity (`authentik-server` + `authentik-worker`, plus `authentik-ldap-outpost` for LDAP); required, and validated only here (B.3.3) |
 | SMTP      | `canonical/smtp-integrator-operator` | Job status email via an external mail server integrated with `slurmctld`; optional |
 
 COS and Authentik run cross-model on **Kubernetes**, so the campaign environment needs a
@@ -497,7 +441,7 @@ part of it:
 |-------------------------|------------------------------------|-----|
 | Charm libraries         | `canonical/charmed-hpc-libs`       | Shared building blocks (interfaces, conditions framework) that constituent charms are built against |
 | Benchmarks / validation | `canonical/charmed-hpc-benchmarks` | Representative HPC workloads, scale, sustained-load, and performance measurement |
-| Step library            | `canonical/pytest-jubilant-bdd`    | Reusable Gherkin step handlers for acceptance gates |
+| Step library            | `canonical/pytest-jubilant-bdd`    | Reusable Gherkin step handlers for behavior-driven tests |
 | Documentation           | `canonical/charmed-hpc-docs`       | Product documentation and release notes |
 
 #### B.1.2 Relation / integration map
@@ -524,6 +468,7 @@ graph TD
     slurmd -- juju-info --> apptainer
 
     slurmctld -- cos-agent --> cos["COS (observability)"]
+    lustre-server -- cos-agent --> cos
     slurmctld -- smtp --> smtp["smtp-integrator (external mail server)"]
 
     slurmctld -- juju-info --> sssd
@@ -534,7 +479,7 @@ graph TD
     authentik["authentik-server (external, cross-model)"] -- ldap --> sssd
 ```
 
-The campaign exists to validate the surfaces this map creates and the lower tiers cannot
+The campaign exists to validate the surfaces this map creates and the lower levels cannot
 reach:
 
 - A shared filesystem mounted on compute (`slurmd`) and login (`sackd`) nodes and used by
@@ -545,8 +490,8 @@ reach:
   OpenSSH on the login node, agreeing well enough for job submission and file ownership.
 - Authentik feeding SSSD (`ldap`), including LDAPS and CA certificate transfer
   (`receive-ca-cert`).
-- `slurmctld` -> COS for observability, and -> `smtp-integrator` for job mail where in
-  scope (see UHPC006).
+- `slurmctld` and `lustre-server` -> COS for observability, and `slurmctld` ->
+  `smtp-integrator` for job mail where in scope (see UHPC006).
 
 ### B.2 Campaign model
 
@@ -626,14 +571,13 @@ Phase 4 sustained load and chaos  pass/fail  __________  (start: ____  end: ____
    -> product stable eligibility unlocked on Phase 4 pass
 ```
 
-The `slurm-charms` monorepo publishes all five charms to `<track>/edge` on every
-merge, but each charm receives its own Charmhub revision and is promoted
-independently above `edge`; record each charm's revision individually.
+Each charm in the `slurm-charms` monorepo is a separate Charmhub revision and is
+promoted independently above `edge`; record each charm's revision individually.
 
 #### B.2.4 What the campaign does not re-prove
 
 The campaign is additive; re-running Part A evidence would inflate its runtime without
-improving signal. Already proven at charm or component tier, and so out of scope:
+improving signal. Already proven in the Part A ladder, and so out of scope:
 
 - Unit tests, static checks, per-charm action and relation coverage.
 - Intra-component relations and the end-to-end component journey, including Slurm job
@@ -665,7 +609,7 @@ Prove the pinned set assembles, and fail fast and cheaply if it does not.
 - [CI] Every cross-component relation in B.1.2 settles, both sides healthy, relation data
   present.
 - [CI] Assembly smoke: a batch job submitted on the assembled stack completes. This checks
-  that assembly did not break the journey proven at A.4.2; it does not re-validate
+  that assembly did not break the journey proven at A.4.3; it does not re-validate
   scheduling.
 - [CI] No component reports `blocked` or `error`, and no unit restarts, during assembly.
 
@@ -674,8 +618,8 @@ Prove the pinned set assembles, and fail fast and cheaply if it does not.
 Prove the assembled stack delivers a real HPC user journey, and that separately released
 components agree on their interfaces.
 
-- [CI] **Primary HPC user journey** *(target, `pytest-jubilant-bdd` +
-  `charmed-hpc-benchmarks`)*, run as one continuous scenario:
+- [CI] **Primary HPC user journey** (`pytest-jubilant-bdd` +
+  `charmed-hpc-benchmarks`), run as one continuous scenario:
   1. provision a user in the external directory (Authentik),
   2. the user resolves consistently on login **and compute** nodes via SSSD, with the same
      UID, GID, and group membership on every node,
@@ -689,13 +633,16 @@ components agree on their interfaces.
   7. the run is visible in accounting (`sacct` via `slurmdbd`/`mysql`), attributed to that
      user,
   8. cluster and job state are queryable through `slurmrestd` as that user.
+- [CI] **External identity provider**: the directory is Authentik, cross-model on
+  Kubernetes, with users managed as the documentation prescribes. The journey exercises
+  LDAPS and `receive-ca-cert` certificate transfer through the LDAP outpost, catching any
+  divergence from the OpenLDAP stand-in used at the component gates (A.4.3).
 - [CI] **Containerized variant**: the same job runs inside an Apptainer container with the
-  parallel filesystem visible from within it *(target)*.
-- [CI] **Additional journeys** *(target)*: an interactive job from an SSH shell; a job
+  parallel filesystem visible from within it.
+- [CI] **Additional journeys**: an interactive job from an SSH shell; a job
   submitted via `slurmrestd` rather than the CLI; job notification mail via
-  `smtp-integrator`, when in scope, using a local capture server (e.g. `aiosmtpd`, as in
-  the `slurm-charms` mail tests). Validation against a real external mail server is
-  manual (see UHPC006).
+  `smtp-integrator`, when in scope, using a local capture server (e.g. `aiosmtpd`).
+  Validation against a real external mail server is manual (see UHPC006).
 - [CI] **Cross-component reliability / HA**: with the full stack live and the primary
   journey's job in flight, `slurmctld` leader failover preserves the job, which completes
   with continuous access to the parallel filesystem and directory-backed identity.
@@ -705,9 +652,9 @@ components agree on their interfaces.
 - [CI] **Interface compatibility matrix**: each relation interface version offered by a
   pinned revision is accepted by the partner component's pinned revision, with no silent
   break and no deprecated-interface fallbacks in use.
-- [CI] **Integrated observability**: `slurmctld` -> COS produces metrics, alert rules, and
-  dashboards at appropriate intervals; Loki receives cluster logs; an induced fault fires
-  the expected alert.
+- [CI] **Integrated observability**: `slurmctld` and `lustre-server` -> COS produce
+  metrics, alert rules, and dashboards at appropriate intervals; Loki receives cluster
+  logs; an induced fault fires the expected alert.
 - [CI/MAN] **Composed-set security check**: no critical/high issues that appear only when
   the components are deployed together, such as dependency version conflicts across the
   set, credentials exposed over cross-component relations, or network surfaces opened by
@@ -718,13 +665,13 @@ components agree on their interfaces.
 
 Prove the set can be adopted and operated, not just deployed clean.
 
-- [CI] **Cross-component upgrade** in the supported order *(target)*: refresh from the
+- [CI] **Cross-component upgrade** in the supported order: refresh from the
   previous product `stable` release to the manifest, one component at a time, asserting
   the cluster stays functional (jobs schedule and complete, mounts and identity survive)
   after each step.
 - [CI] **Rollback** verified from the manifest back to the previous product `stable`
-  release *(target)*.
-- [CI] **Product-scale behaviour** *(target, via `charmed-hpc-benchmarks`)*:
+  release.
+- [CI] **Product-scale behaviour** (via `charmed-hpc-benchmarks`):
   - multi-node scale-out of `slurmd` to the release's target node count, and scale-in,
     with the parallel filesystem and identity following the new nodes,
   - `slurmctld` **HA failover under load**: with steady multi-node job submission,
@@ -744,13 +691,13 @@ log and database growth, credential expiry, scheduler drift, and recovery behavi
 deployment never exercises. Phase 2 proves one planned failover; this phase proves
 repeated, unscheduled faults over days.
 
-This is the project's **single sustained-load clock**. There is no charm-level or
-component-level sustained-load requirement, and Phase 4 is not a gate for charm promotion.
+This is the project's **single sustained-load clock**. There is no charm-level
+sustained-load requirement, and Phase 4 is not a gate for charm promotion.
 
 - [MAN] **Sustained-load reliability run >= 7 days** (proposed default) on the assembled
   stack from the frozen manifest, with continuous multi-node job submission throughout.
 - [CI] **Chaos / fault injection** runs *during* the sustained-load window rather than in a
-  separate quiet phase, so faults land while the cluster is under real load *(target)*.
+  separate quiet phase, so faults land while the cluster is under real load.
   Inject, at minimum: machine and unit loss, including the `slurmctld` leader and `slurmd`
   compute nodes; workload process kills; Juju agent restarts; network partition, loss, and
   latency between components; disk pressure and a full disk; storage backend outage; and
@@ -800,9 +747,8 @@ When a phase fails:
    unchanged and the campaign continues.
 3. A component- or composition-attributed failure is fixed in the owning repository. The
    fix produces a **new revision** that **re-enters the ladder at `edge` and re-clears
-   every Part A gate through `beta` and `candidate`** (A.4.1 - A.4.3), component gates
-   included. No fix skips ahead, however small: a campaign failure is one the lower tiers
-   already missed once.
+   every Part A gate through `beta` and `candidate`** (A.4.1 - A.4.3). No fix skips
+   ahead, however small: a campaign failure is one the lower levels already missed once.
 4. [MAN] The manifest is **amended** to pin the new revision. An amended manifest is a new
    campaign generation, and the previous generation's phase results do not automatically
    carry over.
@@ -830,7 +776,7 @@ product manager.
 
 | Tier | When it applies | Required re-validation |
 |------|-----------------|------------------------|
-| **Tier 1: charm-local** | The fix is confined to one charm and changes nothing another component observes: no relation data, interface, shared library, or workload behaviour another component depends on | Part A gates only, including component gates (A.4.2). **No campaign**, and the charm promotes to `stable` directly. For a multi-charm component the whole set is re-validated and re-promoted together, even when only one charm changed |
+| **Tier 1: charm-local** | The fix is confined to one charm and changes nothing another component observes: no relation data, interface, shared library, or workload behaviour another component depends on | Part A gates only, including the component gates (A.4.3). **No campaign**, and the charm promotes to `stable` directly. For a multi-charm component the whole set is re-validated and re-promoted together, even when only one charm changed |
 | **Tier 2: cross-cutting** | The fix touches a surface other components depend on, or a component many others depend on, such as a Slurm vulnerability affecting `slurmctld`, `slurmd`, `sackd`, and `slurmrestd` and therefore every journey through them | **Campaign Phases 1-3** against an amended manifest, scoped by the product manager to the affected surfaces. **Phase 4 is waived.** Both the charms and the product may be re-released |
 | **Tier 3: structural** | The fix changes topology, a relation interface version, an upgrade path, or long-run behaviour (resource usage, state growth, credential lifetime) | **Full campaign, including Phase 4.** No expedited path |
 
@@ -858,7 +804,7 @@ cross-component gates only; charm and component gates are inherited from Part A.
 | Manifest frozen with pinned revisions     | CI+MAN  | -       | -       | -       | CI+MAN |
 | Full-stack deploy + relations settle      | CI      | -       | -       | -       | -    |
 | Assembly smoke job                        | CI      | -       | -       | -       | -    |
-| Primary HPC user journey (acceptance)     | -       | CI      | -       | -       | -    |
+| Primary HPC user journey                  | -       | CI      | -       | -       | -    |
 | External IdP (Authentik)                  | -       | CI      | -       | -       | -    |
 | External mail (SMTP, when in scope)       | -       | CI      | -       | -       | -    |
 | Cross-component reliability / HA          | -       | CI      | CI      | -       | -    |
@@ -877,24 +823,12 @@ sign-off unlock `stable` for the product. Starting a campaign and promoting the 
 are deliberate actions by the product manager, never automatic side effects, and the exit
 sign-off also requires the maintainers of every required component (see B.1.1).
 
-### B.6 Operational expectations (product level)
-
-| Area          | OO001 type  | Expectation (proposed default) |
-|---------------|-------------|--------------------------------|
-| Scale         | performance | Validated `slurmd` scale-out and scale-in at the target node count for the release (Phase 3) |
-| HA / failover | reliability | `slurmctld` leader failover with in-flight/queued jobs preserved (Phase 2 clean, Phase 3 under load) |
-| Sustained load | reliability | A single >= 7 day run at Phase 4 with continuous job submission and chaos injected under load (duration is a proposed default); no leaks, restarts, or status flaps |
-| Performance   | performance | Baseline captured via `charmed-hpc-benchmarks`; regression budget agreed by maintainers |
-| Observability | component   | Metrics, alerts, dashboards, and logs verified through COS, including an induced fault firing the expected alert |
-| Security      | security    | No unresolved critical/high across any constituent artifact or dependency, plus the composed-set findings signed off |
-
-
 ## References
 
 - [Charmhub track + risk channel release model](https://juju.is/docs/juju/channel)
 - [Charmed HPC contributing guide](https://github.com/canonical/hpc-team/blob/main/CONTRIBUTING.md)
 - OO001, *Test plan format for OpenStack organization products*, defines the test
-  plan types referenced in A.3 and B.6.
+  plan types referenced in A.3.
 - CC008 (internal Google doc) defines the artifact / component / product hierarchy
   referenced in A.1.2; the same charm / component / product naming is used publicly
   for the [Observability Terraform modules](https://canonical.com/observability/docs/track-3.0/explanation/operations/terraform-module-versioning/).
