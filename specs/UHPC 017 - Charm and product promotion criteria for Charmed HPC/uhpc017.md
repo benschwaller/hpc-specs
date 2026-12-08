@@ -16,15 +16,17 @@ three levels:
   purpose together, such as the Slurm charms. A component is not a repository (A.1.2).
 - Product: all Charmed HPC components deployed together.
 
-Part A gates `edge`, `beta`, and `candidate` at the charm and component levels. Part B
-defines product testing, which happens once, as a single **product validation
-campaign** against revision-pinned `candidate` artifacts. Passing it makes both the
-product and its constituent charm revisions eligible for `stable`.
+Part A gates `edge`, `beta`, and `candidate` for charms. Components do not move through
+channels themselves: at `candidate`, the charms of a multi-charm component are tested
+collectively, and passing makes the set eligible for `candidate`. Part B defines product
+testing, which happens once, as a single **product validation campaign** against
+revision-pinned `candidate` artifacts. Passing it makes both the product and its
+constituent charm revisions eligible for `stable`.
 
 ```mermaid
 graph TD
     A["charm: edge"] --> B["charm: beta"]
-    B --> C["charm + component: candidate"]
+    B --> C["charm: candidate (collective component testing)"]
     C --> D["pool at candidate"]
     D --> E{"product manager starts campaign?"}
     E --> F["freeze manifest with pinned revisions"]
@@ -56,10 +58,10 @@ artifacts are hard to attribute. A product ladder running in parallel with every
 component's own ladder also scales poorly as components are added.
 
 Cross-component effort therefore belongs where artifacts are frozen and
-production-shaped. Up to `candidate`, a component proves only what it can about itself,
-which is where integration defects are cheapest to find and attribute. At `candidate`,
-revisions pool until the product manager starts a campaign, which tests only what emerges
-from assembling the components. Passing it unlocks `stable` for the product and its
+production-shaped. Up to `candidate`, a charm proves only what it can about itself and
+its own component, which is where integration defects are cheapest to find and
+attribute. At `candidate`, revisions pool until the product manager starts a campaign,
+which tests only what emerges from assembling the components. Passing it unlocks `stable` for the product and its
 constituents alike, so no charm reaches `stable` unproven in the assembled stack.
 
 The model is based on:
@@ -74,16 +76,9 @@ The model is based on:
 ### A.1 Purpose and scope
 
 This part defines the testing and release hygiene needed to promote a charm along the
-Charmhub risk ladder:
-
-```
-edge  ->  beta  ->  candidate  ->  stable
-```
-
-The criteria are reusable for any charm or component. The `canonical/slurm-charms`
-monorepo (`slurmctld`, `slurmd`, `slurmdbd`, `sackd`, `slurmrestd`) is the worked
-example. Part B defines the campaign, which is a prerequisite for the `stable` gate in
-A.4.4.
+Charmhub risk ladder `edge -> beta -> candidate -> stable`. The criteria are reusable
+for any charm or component. The `canonical/slurm-charms` monorepo (`slurmctld`,
+`slurmd`, `slurmdbd`, `sackd`, `slurmrestd`) is the worked example.
 
 #### A.1.1 What a "promotion" is
 
@@ -170,51 +165,24 @@ Guidance:
 
 ### A.3 Testing dimensions
 
-Each dimension is a class of evidence that a promotion gate can require. Test
-plans for these dimensions use the test plan types defined in OO001:
-functional, component, performance, reliability, and security. All tests above
+Each dimension is a class of evidence that a promotion gate can require. All tests above
 the unit level are written as behavior-driven `Given/When/Then` scenarios
 (`pytest-jubilant-bdd`) that a non-developer stakeholder can read, e.g. "Given a
 running cluster, When a user submits a batch job, Then it completes and returns
-output".
+output". Scenarios are classified in YAML test plans by `type` (the OO001 types:
+functional, component, performance, reliability, security) and `risk` (`edge`, `beta`,
+`candidate`, `stable`), so each gate below corresponds to a scenario filter (e.g.
+`pytest -m "candidate and component"`).
 
-| Dimension            | OO001 type  | Question it answers                             | Tooling |
+| Dimension            | Test plan `type` | Question it answers                        | Tooling |
 |----------------------|-------------|-------------------------------------------------|---------|
 | **Unit**             | N/A         | Does the charm logic behave correctly in isolation | `pytest` + `ops.testing` (Scenario/Context) via `just unit` |
 | **Integration**      | functional  | Does the charm deploy, relate, and run against a live Juju/LXD | `jubilant` via `just integration` |
 | **Component**        | component   | Do the charms promoted as a set cooperate and deliver their own end-to-end journey | `jubilant`, deploying the whole component plus its external dependencies |
 | **Upgrade / refresh**| functional  | Can users move between revisions without data/config loss | `juju refresh` across revisions in a `jubilant` test |
-| **Performance**      | performance | Does it meet scale and performance baselines    | Charm-level timings from the integration suite; `charmed-hpc-benchmarks` for product-level performance and scale (Part B) |
-| **Reliability**      | reliability | Does it stay healthy under failure (HA)         | `--run-high-availability`; sustained load and chaos are product-level (B.3.5) |
+| **Performance**      | performance | Does it meet its performance baseline           | Charm-level timings from the integration suite; `charmed-hpc-benchmarks` for product-level performance (Part B) |
+| **Reliability**      | reliability | Does it stay healthy under failure (HA) and through scale changes | `--run-high-availability`; sustained load and chaos are product-level (B.3.5) |
 | **Security**         | security    | Is the artifact free of unresolved critical/high vulnerabilities | CVE/dependency scans |
-
-Sustained-load and chaos testing are deliberately absent from charm-level testing.
-Both live in a single product-level phase (B.3.5).
-
-#### A.3.1 Definitions
-
-- **Unit tests** exercise charm handlers, config, actions, and libraries with a mocked
-  Juju model. Every charm action must have test coverage: unit coverage where the
-  action's logic can be exercised with a mocked model, integration coverage where the
-  action requires a live deployment to be meaningfully tested.
-- **Integration tests** deploy the packed charm to a real controller, form its
-  relations, and assert active/idle status plus basic workload function. The minimal
-  deploy-and-verify subset of these tests is used as a fast *functional* gate before
-  deeper testing.
-- **Component tests** deploy every charm of the component into one model, together with
-  the external dependencies it needs, and verify both that the intra-component relations
-  settle and that the component's own end-to-end journey completes.
-- **Upgrade / refresh tests** deploy revision N-1 (or previous stable), `juju refresh`
-  to the candidate revision, and assert data/config preservation and healthy status.
-  Rollback tests refresh back down and assert recovery.
-- **Performance tests** cover horizontal/vertical scale and a performance baseline
-  with an agreed regression budget.
-- **Reliability tests** cover HA failover and resilience in non-ideal scenarios.
-  Sustained, representative load over an extended period, and fault injection under that
-  load, are product-level and run once per campaign (B.3.5).
-- **Security tests** cover CVE/dependency scanning of the artifact and its
-  dependencies, and checks that non-admin users cannot perform privileged
-  operations.
 
 ### A.4 Per-channel promotion gates
 
@@ -237,8 +205,7 @@ Trigger: merge to the tracked branch (`main` or `track/*`). Fully automated.
 - [CI] Charm packs successfully for every supported base (`just repo stage <charm>`
   + `charmcraft pack`).
 - [CI] Minimal functional integration: deploy + reach `active/idle` on at least one
-  base (a minimal subset of `just integration`, e.g. selected by a pytest marker;
-  see A.3.1).
+  base (a minimal subset of `just integration`, e.g. selected by a pytest marker).
 - [CI] `commitlint` checks pass.
 - [CI] Auto-published to `<track>/edge` (`canonical/charming-actions/upload-charm`).
 
@@ -302,7 +269,9 @@ Requires everything in `beta`, plus:
   published relation interface without a version/track bump.
 - [MAN] Manual QA sign-off on a clean deployment following the documented quickstart.
 
-Charms that belong to a multi-charm component (A.1.2) are gated as a set:
+Charms that belong to a multi-charm component (A.1.2) are additionally gated as a set;
+the component itself has no risk channel — passing the collective gates is what makes
+each charm in the set eligible for `candidate`:
 
 - [CI] **Component deploy**: every charm in the component deploys into one model
   alongside this revision, with the external dependencies it needs, and the set reaches
@@ -333,9 +302,8 @@ either one. Each needs a shared job that packs the charms from both repositories
 tests them together, triggered by a change to either. A change that breaks the joint
 journey blocks `candidate` for the whole set.
 
-On promotion the revision becomes eligible to enter a campaign and **pools** at
-`candidate`, possibly across several campaign cycles, waiting for its slowest sibling
-component and for the product manager (B.2.2).
+On promotion the revision **pools** at `candidate` until the product manager pins it
+into a campaign manifest (B.2.1).
 
 #### A.4.4 Promote to `stable`
 
@@ -376,8 +344,9 @@ before sign-off.
 | Component deploy + intra-component relations | - | -  | CI        | CI     |
 | Component end-to-end journey             | -    | -    | CI        | CI     |
 | Reliability (HA)                         | -    | CI   | CI        | CI     |
+| Scale                                    | -    | -    | CI        | CI     |
 | Upgrade / rollback matrix                | -    | CI*  | CI        | CI     |
-| Performance (charm and component baseline, scale) | - | - | CI+MAN | MAN |
+| Performance (charm and component baseline) | - | - | CI+MAN | MAN |
 | Security / CVE scan                     | -    | CI   | CI        | CI+MAN |
 | Docs                               | -    | -    | MAN       | MAN    |
 | Release notes                      | -    | -    | MAN       | -      |
@@ -398,7 +367,7 @@ promoted to `stable`. The product has no `edge` or `beta` channel, only two stat
 
 | Product state | Meaning |
 |----------------|---------|
-| `candidate`    | Every required component has a revision at `candidate` or better on a compatible track, so a manifest can be frozen and a campaign run |
+| `candidate`    | Every charm of every required component has a revision at `candidate` or better on a compatible track, so a manifest can be frozen and a campaign run |
 | `stable`       | A campaign passed in full (Phases 1-4) and the exit criteria in B.3.6 were signed off; the frozen manifest is published as the product release |
 
 ### B.1 Product scope
@@ -409,7 +378,7 @@ Every component in A.1.2 is a **required** constituent, exercised in every campa
 
 | Component | Role in the product |
 |-----------|----------------------|
-| Slurm | Workload manager: `slurmctld` (hub), `slurmd`, `slurmdbd`, `sackd`, `slurmrestd` |
+| Slurm | Workload manager (member charms in A.1.2) |
 | Identity | Directory-backed identity across cluster nodes (`sssd`) and authenticated SSH access to login nodes (`openssh`) |
 | Filesystem, per flavour | A storage backend plus `filesystem-client`, mounted on compute and login nodes |
 | Apptainer | OCI/container runtime integration for compute nodes |
@@ -418,9 +387,8 @@ A campaign pins **at least one** filesystem flavour and may pin both. A flavour 
 is not blocked by that campaign, and promotes on its Part A gates plus the evidence of
 whichever campaign does pin it.
 
-External integrations are not maintained by the project, so they sit outside the
-weakest-link rule. Each is pinned at a validated version, and the campaign confirms the
-integration works.
+External integrations are not maintained by the project, so they are not subject to the
+`candidate` entry requirement; the campaign confirms each integration works.
 
 | Integration | Repository | Role in the product |
 |-----------|------------|--------------------------|
@@ -479,45 +447,28 @@ graph TD
     authentik["authentik-server (external, cross-model)"] -- ldap --> sssd
 ```
 
-The campaign validates the surfaces shown in this map that lower-level tests cannot
-cover:
-
-- A shared filesystem mounted on compute (`slurmd`) and login (`sackd`) nodes and used by
-  a running job.
-- Apptainer on `sackd` and `slurmd` (`juju-info`), providing the OCI runtime
-  (`oci-runtime`) to `slurmctld` for containerized jobs.
-- Identity consistent **across nodes**: SSSD on `slurmctld`, `slurmd`, and `sackd`, and
-  OpenSSH on the login node, agreeing well enough for job submission and file ownership.
-- Authentik feeding SSSD (`ldap`), including LDAPS and CA certificate transfer
-  (`receive-ca-cert`).
-- `slurmctld` and `lustre-server` -> COS for observability, and `slurmctld` ->
-  `smtp-integrator` for job mail where in scope (see UHPC006).
+The campaign validates the surfaces this map creates that lower-level tests cannot
+cover (B.3.3).
 
 ### B.2 Campaign model
 
-#### B.2.1 The weakest-link rule
-
-A campaign may start only when **every required component** has a revision at `candidate`
-or better on a compatible track. One component still at `beta` blocks the campaign, and so
-blocks `stable` for every other component.
-
-For a multi-charm component the rule applies to the set as a whole: `sssd` at `candidate`
-with `openssh` at `beta` means identity is at `beta`. For the filesystem flavours it
-applies per flavour and only to flavours pinned into the manifest, so a flavour still at
-`beta` is left out rather than blocking the campaign. A flavour cannot be pinned unless
-the `filesystem-client` revision it was validated with is also at `candidate`.
-
-#### B.2.2 Pooling at candidate and campaign trigger
+#### B.2.1 Pooling at candidate and campaign trigger
 
 Promotion to `candidate` triggers nothing; it makes a revision eligible to be pinned into
 the next manifest. A campaign starts only on **explicit declaration by the product
-manager**, never automatically when the last component lands at `candidate`, so the
+manager**, never automatically when the last required charm lands at `candidate`, so the
 candidates can be batched into one campaign and campaigns aligned to a release cadence.
 
-On declaring a campaign the product manager confirms the weakest-link rule holds, freezes
+A campaign may start only when every charm of every required component has a revision at
+`candidate` or better on a compatible track; one component with charms still at `beta`
+blocks the campaign, and so blocks `stable` for every other component. Only the
+filesystem flavours pinned into the manifest must qualify, so a flavour still at `beta`
+is left out rather than blocking the campaign (B.1.1).
+
+On declaring a campaign the product manager confirms this entry condition holds, freezes
 the manifest, and records the campaign identifier, start date, and target product release.
 
-#### B.2.3 The campaign manifest
+#### B.2.2 The campaign manifest
 
 The manifest is the revision-pinned record of what is under test, frozen at campaign start
 and published as the product version matrix on success.
@@ -556,7 +507,7 @@ lustre    yes/no     lustre-server-proxy   __________   __________   __________
 filesystem-client (shared by every flavour above; one revision per campaign)
           filesystem-client       __________   __________   __________
 
-External integrations (pinned, not weakest-link)
+External integrations (pinned at validated versions)
 mysql              __________   __________
 cos                __________   __________   (Kubernetes; cross-model)
 authentik-server   __________   __________   (Kubernetes; cross-model)
@@ -574,7 +525,7 @@ Phase 4 sustained load and chaos  pass/fail  __________  (start: ____  end: ____
 Each charm in the `slurm-charms` monorepo is a separate Charmhub revision and is
 promoted independently above `edge`; record each charm's revision individually.
 
-#### B.2.4 What the campaign does not re-prove
+#### B.2.3 What the campaign does not re-prove
 
 The campaign adds to Part A rather than repeating it. Re-running Part A evidence would
 increase runtime without adding useful information, so the following are out of scope:
@@ -588,12 +539,14 @@ increase runtime without adding useful information, so the following are out of 
 ### B.3 Campaign phases
 
 Legend as in A.4. Phases run in order, and a failed phase stops the campaign (B.3.7).
+Campaign scenarios are tagged `risk: candidate` in their test plans: passing them makes
+the pinned revisions eligible for release, never an automatic `stable` promotion.
 
 #### B.3.1 Entry criteria
 
-- [CI/MAN] Weakest-link rule satisfied (B.2.1).
-- [MAN] Campaign declared by the product manager (B.2.2).
-- [CI/MAN] Manifest frozen with exact revisions, Ubuntu base, and Juju version(s) (B.2.3).
+- [CI/MAN] Entry condition in B.2.1 satisfied.
+- [MAN] Campaign declared by the product manager (B.2.1).
+- [CI/MAN] Manifest frozen with exact revisions, Ubuntu base, and Juju version(s) (B.2.2).
 - [CI/MAN] Each pinned revision's Part A `candidate` evidence is on record and green.
 - [MAN] Campaign environment available, including the Kubernetes substrate for COS and
   Authentik and enough compute nodes for the release's target scale.
@@ -647,9 +600,8 @@ released components agree on their interfaces.
 - [CI] **Cross-component reliability / HA**: with the full stack live and the primary
   journey's job in flight, `slurmctld` leader failover preserves the job, which completes
   with continuous access to the parallel filesystem and directory-backed identity.
-  (Per-component `slurmctld` failover recovery is covered by the reliability gate in
-  A.4.2; this gate adds the cross-component dimension of a job in flight across the wider
-  stack.)
+  (A.4.2 covers per-component failover recovery; this gate adds the wider-stack,
+  job-in-flight dimension.)
 - [CI] **Interface compatibility matrix**: each relation interface version offered by a
   pinned revision is accepted by the partner component's pinned revision, with no silent
   break and no deprecated-interface fallbacks in use.
@@ -682,9 +634,8 @@ scaling.
   - **performance baseline** recorded (scheduling throughput, job turnaround, parallel
     filesystem throughput) within the agreed regression budget.
 
-**On passing Phase 3, each required constituent revision in the manifest becomes eligible
-for promotion to `stable` under A.4.4.** Constituent charms do not wait for the
-sustained-load window.
+**Passing Phase 3 unlocks `stable` eligibility for the manifest's required constituent
+revisions (A.4.4).**
 
 #### B.3.5 Phase 4: sustained load and chaos (product only)
 
@@ -693,8 +644,8 @@ growth, log and database growth, credential expiry, scheduler drift, and recover
 behaviour that a clean deployment never exercises. Phase 2 covers one planned failover;
 this phase covers repeated, unscheduled faults over days.
 
-This is the project's only sustained-load test window. There is no charm-level
-sustained-load requirement, and Phase 4 does not gate charm promotion.
+This is the project's only sustained-load test window; it gates product promotion
+only (A.4.4).
 
 - [MAN] **Sustained-load reliability run >= 7 days** (proposed default) on the assembled
   stack from the frozen manifest, with continuous multi-node job submission throughout.
@@ -735,9 +686,9 @@ regression against a `stable` artifact and is handled as such.
 - [MAN] Documented rollback plan for the whole product.
 - [MAN] Approval recorded by the product manager and each component maintainer.
 
-The product is then promoted to `stable` and the frozen manifest published as the
-product release. Any required constituent revision not yet promoted under A.4.4 is
-promoted now, so the published matrix refers to `stable` artifacts.
+On sign-off the product is promoted to `stable`. Any required constituent revision not
+yet promoted under A.4.4 is promoted now, so the published matrix refers to `stable`
+artifacts.
 
 #### B.3.7 Failure handling and re-validation
 
@@ -785,23 +736,19 @@ product manager.
 
 Rules for all expedited releases:
 
-- [CI] The fix re-clears the Part A ladder from `edge` through `candidate` as in B.3.7.
-  This path shortens campaign re-validation only; it never bypasses edge/beta/candidate
-  testing.
+- [CI] The fix re-clears the Part A ladder from `edge` through `candidate` as in B.3.7;
+  only campaign re-validation is shortened.
 - [MAN] The product manager records the tier, the blast-radius reasoning, and the waived
   gates, and amends the published version matrix so it refers to the artifacts users are
   actually running.
 - [MAN] A waived sustained-load window is disclosed in the product release notes.
-- [MAN] Carry the revision into the **next scheduled campaign**, where it runs the full
-  sustained-load window. The full-window requirement still applies; only its timing
-  changes.
+- [MAN] The revision is carried into the **next scheduled campaign**, where it runs the
+  full sustained-load window.
 
 ### B.5 Automation vs. manual sign-off (campaign)
 
-As in A.5, automate deterministic cross-component checks and use human review for the
-long reliability window, scale, and the final go/no-go decision. This table covers only
-cross-component gates; Part A defines the charm and component gates inherited by the
-campaign.
+Posture as in A.5. This table covers only cross-component gates; Part A defines the
+charm and component gates inherited by the campaign.
 
 | Gate class                                | Phase 1 | Phase 2 | Phase 3 | Phase 4 | Exit |
 |-------------------------------------------|:-------:|:-------:|:-------:|:-------:|:----:|
@@ -811,21 +758,19 @@ campaign.
 | Primary HPC user journey                  | -       | CI      | -       | -       | -    |
 | External IdP (Authentik)                  | -       | CI      | -       | -       | -    |
 | External mail (SMTP, when in scope)       | -       | CI      | -       | -       | -    |
-| Cross-component reliability / HA          | -       | CI      | CI      | -       | -    |
+| Cross-component reliability / HA / scale  | -       | CI      | CI      | -       | -    |
 | Interface-compatibility matrix            | -       | CI      | -       | -       | -    |
 | Integrated observability (COS)            | -       | CI      | -       | CI+MAN  | -    |
 | Composed-set security                     | -       | CI+MAN  | -       | -       | MAN  |
 | Cross-component upgrade / rollback        | -       | -       | CI      | -       | -    |
-| Performance (product scale, baseline)     | -       | -       | CI+MAN  | -       | -    |
+| Performance (product baseline)            | -       | -       | CI+MAN  | -       | -    |
 | Reliability (sustained load) / chaos      | -       | -       | -       | CI+MAN  | -    |
 | Product docs + release notes              | -       | -       | -       | -       | MAN  |
 | Published version matrix + provenance     | -       | -       | -       | -       | CI+MAN |
 | Final promotion approval                  | -       | -       | -       | -       | MAN  |
 
-Phase 3 unlocks `stable` eligibility for constituent charms (A.4.4); Phase 4 and the exit
-sign-off unlock `stable` for the product. Starting a campaign and promoting the product
-are deliberate actions by the product manager, never automatic side effects, and the exit
-sign-off also requires the maintainers of every required component (see B.1.1).
+Starting a campaign and promoting the product are deliberate actions by the product
+manager, never automatic side effects.
 
 ## References
 
@@ -833,6 +778,9 @@ sign-off also requires the maintainers of every required component (see B.1.1).
 - [Charmed HPC contributing guide](https://github.com/canonical/hpc-team/blob/main/CONTRIBUTING.md)
 - OO001, *Test plan format for OpenStack organization products*, defines the test
   plan types referenced in A.3.
+- [pytest-jubilant-bdd](https://github.com/canonical/pytest-jubilant-bdd) YAML test
+  plans (via pytest-gherkinator): the `type` / `risk` / `status` scenario
+  classification used in A.3.
 - CC008 (internal Google doc) defines the artifact / component / product hierarchy
   referenced in A.1.2; the same charm / component / product naming is used publicly
   for the [Observability Terraform modules](https://canonical.com/observability/docs/track-3.0/explanation/operations/terraform-module-versioning/).
