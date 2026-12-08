@@ -11,10 +11,10 @@ This specification defines the testing and release hygiene required to promote C
 HPC artifacts along the Charmhub risk ladder `edge -> beta -> candidate -> stable`, at
 three levels:
 
-- **Charm**: an individual Ubuntu Juju charm.
-- **Component**: a set of charms promoted as a set because they only deliver their
+- Charm: an individual Ubuntu Juju charm.
+- Component: a set of charms promoted as a set because they only deliver their
   purpose together, such as the Slurm charms. A component is not a repository (A.1.2).
-- **Product**: all Charmed HPC components deployed together.
+- Product: all Charmed HPC components deployed together.
 
 Part A gates `edge`, `beta`, and `candidate` at the charm and component levels. Part B
 defines product testing, which happens once, as a single **product validation
@@ -48,12 +48,12 @@ Charmed HPC is made of cooperating charms that are promoted independently but co
 together. Without defined criteria at each level, it is hard to know what evidence
 justifies a promotion or how mature the product is.
 
-Full-stack product testing is the most expensive evidence the project produces: the
-largest environment, the longest runtime, the most human attention. Spending it on `edge`
-and `beta` artifacts yields little durable signal, because those revisions are superseded
-before results can be acted on and failures against moving artifacts are hard to
-attribute. A product ladder running in parallel with every component's own ladder also
-multiplies out badly as components are added.
+Full-stack product testing is the project's most expensive source of evidence because it
+needs the largest environment, the longest runtime, and the most human attention. Running
+it against `edge` and `beta` artifacts yields little lasting value because those revisions
+are superseded before the project can act on the results, and failures against moving
+artifacts are hard to attribute. A product ladder running in parallel with every
+component's own ladder also scales poorly as components are added.
 
 Cross-component effort therefore belongs where artifacts are frozen and
 production-shaped. Up to `candidate`, a component proves only what it can about itself,
@@ -62,7 +62,7 @@ revisions pool until the product manager starts a campaign, which tests only wha
 from assembling the components. Passing it unlocks `stable` for the product and its
 constituents alike, so no charm reaches `stable` unproven in the assembled stack.
 
-The model is grounded in:
+The model is based on:
 
 - The Charmhub [track + risk channel](https://juju.is/docs/juju/channel) release model.
 - The [Charmed HPC contributing guide](https://github.com/canonical/hpc-team/blob/main/CONTRIBUTING.md).
@@ -73,17 +73,17 @@ The model is grounded in:
 
 ### A.1 Purpose and scope
 
-This part defines what testing and release hygiene must be satisfied to promote a charm
-along the Charmhub risk ladder:
+This part defines the testing and release hygiene needed to promote a charm along the
+Charmhub risk ladder:
 
 ```
 edge  ->  beta  ->  candidate  ->  stable
 ```
 
-It is written to be reusable for any charm or component, and uses the
-`canonical/slurm-charms` monorepo (`slurmctld`, `slurmd`, `slurmdbd`, `sackd`,
-`slurmrestd`) as the worked example. Part B defines the campaign, which is a
-prerequisite for the `stable` gate in A.4.4.
+The criteria are reusable for any charm or component. The `canonical/slurm-charms`
+monorepo (`slurmctld`, `slurmd`, `slurmdbd`, `sackd`, `slurmrestd`) is the worked
+example. Part B defines the campaign, which is a prerequisite for the `stable` gate in
+A.4.4.
 
 #### A.1.1 What a "promotion" is
 
@@ -104,10 +104,10 @@ full deployment). Each level answers a question the level below it cannot.
 | **Component** | A set of charms promoted as a set, plus the external dependencies they need | Do these charms cooperate and deliver their own user journey | A.4.3 (`candidate`) |
 | **Product**   | All Charmed HPC components deployed together | Does the assembled stack deliver a real HPC user journey | Part B campaign, at `candidate` |
 
-A component boundary is drawn by **what must be promoted as a set**, not by repository,
-and it cuts both ways: charms sharing a repository that are independently useful and do
-not integrate with each other are separate components, while charms in different
-repositories that only deliver their purpose together are one component.
+A component is defined by **what must be promoted as a set**, not by repository
+boundaries. Charms that share a repository but are independently useful and do not
+integrate with each other are separate components. Charms in different repositories that
+only deliver their purpose together form one component.
 
 | Component           | Repositories | Charms promoted as a set |
 |---------------------|--------------|--------------------------|
@@ -134,8 +134,8 @@ is a reason to keep client-facing changes small and interface-stable.
 `nfs-server-proxy` is not part of the product: with no NFS server charm to deploy, it
 forms no promotion set and promotes on the Part A gates alone (A.4.4).
 
-A single-charm component such as Apptainer collapses into the charm level, its component
-gates satisfied by its own integration suite.
+For a single-charm component such as Apptainer, the charm's integration suite also
+satisfies the component gates.
 
 ### A.2 Channel and versioning model
 
@@ -311,7 +311,8 @@ Charms that belong to a multi-charm component (A.1.2) are gated as a set:
   relations plus `slurmdbd:database` to `mysql`; for identity, `sssd:ssh-config` to
   `openssh` plus `sssd:ldap` to an LDAP directory; for each filesystem flavour, the
   backend's `filesystem-info` to `filesystem-client`.
-- [CI] **End-to-end component journey** completes at least these parameters which can be further expanded upon:
+- [CI] **End-to-end component journey** covers at least the following scenarios, which
+  may be expanded:
   - *Slurm*: submit a batch job through the login path (`sackd`/`slurmrestd` ->
     `slurmctld` -> `slurmd`), confirm it completes and returns output, and confirm the
     run reaches accounting via `slurmdbd`.
@@ -319,18 +320,18 @@ Charms that belong to a multi-charm component (A.1.2) are gated as a set:
     resolve through SSSD on every node (`getent passwd`), log in over SSH via OpenSSH
     with directory credentials, and confirm the session carries the correct UID, GID, and
     groups. Confirm that removing the `ldap` integration or disabling the user upstream
-    revokes resolution and access. The directory is a lightweight stand-in — OpenLDAP
-    seeded with fixture users, surfaced to `sssd:ldap` through `ldap-integrator` — which
+    revokes resolution and access. The directory is a lightweight stand-in: OpenLDAP
+    seeded with fixture users and surfaced to `sssd:ldap` through `ldap-integrator`. It
     must supply the same `ldap` interface fields as Authentik's LDAP outpost. The
     campaign validates against Authentik itself (B.3.3).
   - *Filesystem, per flavour*: the backend exports a filesystem, `filesystem-client`
     mounts it on a principal unit, and a file written through the mount reads back with
     the expected contents and permissions. For Lustre, against both backends.
 
-**Components spanning repositories.** Identity and Lustre each span two repositories, so
-their gates cannot run wholly inside either one. Each needs a shared job that packs the
-charms from both repositories and tests them together, triggered by a change to either;
-a change that breaks the joint journey blocks `candidate` for the whole set.
+Identity and Lustre each span two repositories, so their gates cannot run wholly inside
+either one. Each needs a shared job that packs the charms from both repositories and
+tests them together, triggered by a change to either. A change that breaks the joint
+journey blocks `candidate` for the whole set.
 
 On promotion the revision becomes eligible to enter a campaign and **pools** at
 `candidate`, possibly across several campaign cycles, waiting for its slowest sibling
@@ -351,7 +352,7 @@ Requires everything in `candidate`, plus:
 - [CI] Upgrade from the current `stable` revision verified, with data and config
   preserved.
 - [MAN] Security sign-off (no unresolved critical/high; SECURITY.md contact current).
-- [MAN] Documentation published, not just drafted.
+- [MAN] Documentation is published.
 - [MAN] Rollback plan documented (which revision to refresh back to, and how).
 
 Exceptions:
@@ -363,10 +364,10 @@ Exceptions:
 
 ### A.5 Automation vs. manual sign-off
 
-Recommended posture: automate what is deterministic and cheap; reserve humans
-for judgement, long reliability runs, and scale. Scale runs consume real infrastructure
-budget, so they are triggered deliberately (scheduled or manual dispatch), never on every
-merge, and a human reviews the evidence before sign-off.
+Automate deterministic, inexpensive checks and use human review for judgement, long
+reliability runs, and scale. Scale runs consume infrastructure budget, so trigger them on
+a schedule or by manual dispatch rather than on every merge. A human reviews the evidence
+before sign-off.
 
 | Gate class                         | edge | beta | candidate | stable |
 |------------------------------------|:----:|:----:|:---------:|:------:|
@@ -391,10 +392,9 @@ promotion, or an approved workflow_dispatch), never an automatic side effect of 
 
 ## Specification Part B: Charmed HPC product validation campaign
 
-This part defines the **product validation campaign**: the single body of
-cross-component testing that must pass before the product, or any of its required
-constituent charms, can be promoted to `stable`. The product has no `edge` or `beta`
-channel, only two states:
+This part defines the **product validation campaign**, which covers the cross-component
+testing required before the product or any of its required constituent charms can be
+promoted to `stable`. The product has no `edge` or `beta` channel, only two states:
 
 | Product state | Meaning |
 |----------------|---------|
@@ -434,8 +434,8 @@ Kubernetes substrate as well as a machine one; component CI does not. When SMTP 
 scope, `slurmdbd` must be deployed and integrated first, or `slurmctld` never leaves
 `Waiting` status.
 
-Supporting repositories, relied on to build or validate the product but not deployed as
-part of it:
+The project uses these repositories to build or validate the product, but does not deploy
+them as part of it:
 
 | Item                    | Repository                         | Use |
 |-------------------------|------------------------------------|-----|
@@ -479,8 +479,8 @@ graph TD
     authentik["authentik-server (external, cross-model)"] -- ldap --> sssd
 ```
 
-The campaign exists to validate the surfaces this map creates and the lower levels cannot
-reach:
+The campaign validates the surfaces shown in this map that lower-level tests cannot
+cover:
 
 - A shared filesystem mounted on compute (`slurmd`) and login (`sackd`) nodes and used by
   a running job.
@@ -576,8 +576,8 @@ promoted independently above `edge`; record each charm's revision individually.
 
 #### B.2.4 What the campaign does not re-prove
 
-The campaign is additive; re-running Part A evidence would inflate its runtime without
-improving signal. Already proven in the Part A ladder, and so out of scope:
+The campaign adds to Part A rather than repeating it. Re-running Part A evidence would
+increase runtime without adding useful information, so the following are out of scope:
 
 - Unit tests, static checks, per-charm action and relation coverage.
 - Intra-component relations and the end-to-end component journey, including Slurm job
@@ -600,7 +600,8 @@ Legend as in A.4. Phases run in order, and a failed phase stops the campaign (B.
 
 #### B.3.2 Phase 1: assembly and smoke
 
-Prove the pinned set assembles, and fail fast and cheaply if it does not.
+Check that the pinned set assembles so that any assembly failure is caught quickly and
+cheaply.
 
 - [CI] Full product deploys from the manifest and reaches `active/idle`: the Slurm charms
   + `mysql` + `filesystem-client` with the backend of each pinned flavour + identity
@@ -615,8 +616,8 @@ Prove the pinned set assembles, and fail fast and cheaply if it does not.
 
 #### B.3.3 Phase 2: end-to-end functional and compatibility
 
-Prove the assembled stack delivers a real HPC user journey, and that separately released
-components agree on their interfaces.
+Test the assembled stack against a real HPC user journey and verify that separately
+released components agree on their interfaces.
 
 - [CI] **Primary HPC user journey** (`pytest-jubilant-bdd` +
   `charmed-hpc-benchmarks`), run as one continuous scenario:
@@ -663,7 +664,8 @@ components agree on their interfaces.
 
 #### B.3.4 Phase 3: upgrade, rollback, and scale
 
-Prove the set can be adopted and operated, not just deployed clean.
+Verify that the set can be adopted and operated, including upgrades, rollbacks, and
+scaling.
 
 - [CI] **Cross-component upgrade** in the supported order: refresh from the
   previous product `stable` release to the manifest, one component at a time, asserting
@@ -686,13 +688,13 @@ sustained-load window.
 
 #### B.3.5 Phase 4: sustained load and chaos (product only)
 
-Surface failures that only appear over time or under fault: leaks, unbounded state growth,
-log and database growth, credential expiry, scheduler drift, and recovery behaviour a clean
-deployment never exercises. Phase 2 proves one planned failover; this phase proves
-repeated, unscheduled faults over days.
+Test for failures that appear only over time or under fault: leaks, unbounded state
+growth, log and database growth, credential expiry, scheduler drift, and recovery
+behaviour that a clean deployment never exercises. Phase 2 covers one planned failover;
+this phase covers repeated, unscheduled faults over days.
 
-This is the project's **single sustained-load clock**. There is no charm-level
-sustained-load requirement, and Phase 4 is not a gate for charm promotion.
+This is the project's only sustained-load test window. There is no charm-level
+sustained-load requirement, and Phase 4 does not gate charm promotion.
 
 - [MAN] **Sustained-load reliability run >= 7 days** (proposed default) on the assembled
   stack from the frozen manifest, with continuous multi-node job submission throughout.
@@ -708,8 +710,8 @@ sustained-load requirement, and Phase 4 is not a gate for charm promotion.
   corrupted, mounts and identity recover on the affected nodes, and no duplicate
   `slurmctld` leader persists.
 - [CI/MAN] Every injected fault is **observable**: logged with a timestamp, with the
-  expected alert firing and clearing. A fault the monitoring cannot see is an observability
-  defect, not a pass.
+  expected alert firing and clearing. A fault that monitoring cannot see counts as an
+  observability defect.
 - [CI/MAN] Zero regressions over the window: no memory or disk leaks, no unit or workload
   restarts beyond those deliberately injected, no status flaps, no accounting database
   growth outside the expected envelope, no degradation of the Phase 3 performance baseline.
@@ -747,8 +749,9 @@ When a phase fails:
    unchanged and the campaign continues.
 3. A component- or composition-attributed failure is fixed in the owning repository. The
    fix produces a **new revision** that **re-enters the ladder at `edge` and re-clears
-   every Part A gate through `beta` and `candidate`** (A.4.1 - A.4.3). No fix skips
-   ahead, however small: a campaign failure is one the lower levels already missed once.
+   every Part A gate through `beta` and `candidate`** (A.4.1 - A.4.3). Every fix,
+   however small, must repeat these gates because the lower levels have already missed
+   the failure once.
 4. [MAN] The manifest is **amended** to pin the new revision. An amended manifest is a new
    campaign generation, and the previous generation's phase results do not automatically
    carry over.
@@ -767,8 +770,8 @@ product release is blocked until the amended manifest clears its re-validation s
 ### B.4 Expedited re-validation for urgent fixes
 
 A critical security fix or a regression against a `stable` artifact cannot wait for the
-next full campaign. The re-validation required is scoped to the **blast radius** of the
-change, not to the severity of the bug.
+next full campaign. Scope the re-validation to the **blast radius** of the change rather
+than the severity of the bug.
 
 Eligibility: the fix addresses a critical/high security vulnerability or a regression in a
 `stable` artifact, contains no feature work, and is approved for the expedited path by the
@@ -789,15 +792,16 @@ Rules for all expedited releases:
   gates, and amends the published version matrix so it refers to the artifacts users are
   actually running.
 - [MAN] A waived sustained-load window is disclosed in the product release notes.
-- [MAN] The revision is carried into the **next scheduled campaign**, where it runs the
-  full sustained-load window. An expedited release is a shortcut on timing, not a
-  permanent exemption.
+- [MAN] Carry the revision into the **next scheduled campaign**, where it runs the full
+  sustained-load window. The full-window requirement still applies; only its timing
+  changes.
 
 ### B.5 Automation vs. manual sign-off (campaign)
 
-Same posture as A.5: automate the deterministic cross-component checks; reserve humans
-for the long reliability window, scale, and the final go/no-go. Rows here are the
-cross-component gates only; charm and component gates are inherited from Part A.
+As in A.5, automate deterministic cross-component checks and use human review for the
+long reliability window, scale, and the final go/no-go decision. This table covers only
+cross-component gates; Part A defines the charm and component gates inherited by the
+campaign.
 
 | Gate class                                | Phase 1 | Phase 2 | Phase 3 | Phase 4 | Exit |
 |-------------------------------------------|:-------:|:-------:|:-------:|:-------:|:----:|
