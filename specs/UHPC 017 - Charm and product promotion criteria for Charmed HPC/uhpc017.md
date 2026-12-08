@@ -8,20 +8,20 @@ title: Charm and product promotion criteria for Charmed HPC
 ## Abstract
 
 This specification defines the testing and release hygiene required to promote Charmed
-HPC artifacts along the Charmhub risk ladder `edge -> beta -> candidate -> stable`, at
-three levels:
+HPC charms along the Charmhub risk ladder `edge -> beta -> candidate -> stable`, and the
+Charmed HPC product to `stable`. Three terms are used throughout:
 
-- Charm: an individual Ubuntu Juju charm.
-- Component: a set of charms promoted as a set because they only deliver their
-  purpose together, such as the Slurm charms. A component is not a repository (A.1.2).
-- Product: all Charmed HPC components deployed together.
+- **Charm**: an individual Ubuntu Juju charm.
+- **Component**: a set of charms that only deliver their purpose together, such as the
+  Slurm charms. A component is not a repository and has no risk channel of its own
+  (A.1.2).
+- **Product**: all Charmed HPC components deployed together.
 
-Part A gates `edge`, `beta`, and `candidate` for charms. Components do not move through
-channels themselves: at `candidate`, the charms of a multi-charm component are tested
-collectively, and passing makes the set eligible for `candidate`. Part B defines product
-testing, which happens once, as a single **product validation campaign** against
-revision-pinned `candidate` artifacts. Passing it makes both the product and its
-constituent charm revisions eligible for `stable`.
+Part A gates `edge`, `beta`, and `candidate` for charms. At `candidate`, the charms of a
+multi-charm component are tested collectively, and passing makes the set eligible for
+`candidate`. Part B defines product testing, which happens once, as a single **product
+validation campaign** against revision-pinned `candidate` artifacts. Passing it makes
+both the product and its constituent charm revisions eligible for `stable`.
 
 ```mermaid
 graph TD
